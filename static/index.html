@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hybrid RAG Knowledge Assistant</title>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <style>
+    /* Theme 1: Emerald Obsidian (Default) */
+    :root {
+      --bg: #090d16;
+      --panel: #0f1623;
+      --card: #161f30;
+      --border: #263248;
+      --accent: #10b981;
+      --accent-hover: #059669;
+      --accent-soft: rgba(16, 185, 129, 0.14);
+      --accent-border: rgba(16, 185, 129, 0.35);
+      --accent-text: #6ee7b7;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --code-bg: #070b12;
+      --user-text: #ffffff;
+    }
+
+    /* Theme 2: Cyber Violet */
+    [data-theme="violet"] {
+      --bg: #0c0a18;
+      --panel: #131026;
+      --card: #1c1738;
+      --border: #31295c;
+      --accent: #8b5cf6;
+      --accent-hover: #7c3aed;
+      --accent-soft: rgba(139, 92, 246, 0.16);
+      --accent-border: rgba(139, 92, 246, 0.4);
+      --accent-text: #c4b5fd;
+      --text: #f5f3ff;
+      --muted: #a5b4fc;
+      --code-bg: #090712;
+      --user-text: #ffffff;
+    }
+
+    /* Theme 3: Crisp Light Mode */
+    [data-theme="light"] {
+      --bg: #f8fafc;
+      --panel: #ffffff;
+      --card: #f1f5f9;
+      --border: #cbd5e1;
+      --accent: #0d9488;
+      --accent-hover: #0f766e;
+      --accent-soft: rgba(13, 148, 136, 0.1);
+      --accent-border: rgba(13, 148, 136, 0.35);
+      --accent-text: #0f766e;
+      --text: #0f172a;
+      --muted: #475569;
+      --code-bg: #e2e8f0;
+      --user-text: #ffffff;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      overflow: hidden;
+      transition: background 0.25s, color 0.25s;
+    }
+
+    /* Custom Scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+
+    /* Sidebar */
+    .sidebar {
+      width: 300px;
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 1.25rem;
+      gap: 1.25rem;
+    }
+    .brand { display: flex; align-items: center; gap: 0.6rem; font-weight: 700; font-size: 1.05rem; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+    .badge {
+      font-size: 0.7rem; background: var(--accent-soft); color: var(--accent-text);
+      padding: 0.2rem 0.55rem; border-radius: 999px; border: 1px solid var(--accent-border);
+    }
+
+    /* Dropzone */
+    .dropzone {
+      border: 1.5px dashed var(--border);
+      border-radius: 12px;
+      padding: 1.25rem 1rem;
+      text-align: center;
+      cursor: pointer;
+      transition: 0.2s;
+      background: var(--card);
+    }
+    .dropzone:hover, .dropzone.dragover { border-color: var(--accent); background: var(--accent-soft); }
+    .dropzone p { font-size: 0.83rem; color: var(--muted); margin-top: 0.4rem; }
+    .btn-primary {
+      width: 100%; padding: 0.68rem; border: none; border-radius: 8px;
+      background: var(--accent); color: var(--user-text); font-weight: 600; cursor: pointer;
+      margin-top: 0.75rem; transition: 0.15s;
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .doc-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 0.5rem; }
+    .doc-list h4 { font-size: 0.73rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+    .doc-item {
+      background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+      padding: 0.6rem 0.75rem; font-size: 0.83rem; display: flex; justify-content: space-between; align-items: center;
+    }
+    .doc-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 170px; }
+    .chunk-tag {
+      font-size: 0.72rem; color: var(--accent-text); background: var(--accent-soft);
+      border: 1px solid var(--accent-border); padding: 0.15rem 0.45rem; border-radius: 6px;
+    }
+
+    .btn-ghost {
+      background: transparent; border: 1px solid var(--border); color: var(--muted);
+      padding: 0.55rem 0.85rem; border-radius: 8px; cursor: pointer; font-size: 0.82rem; transition: 0.15s;
+    }
+    .btn-ghost:hover { color: var(--text); border-color: var(--accent); }
+
+    /* Main Chat Area */
+    .main { flex: 1; display: flex; flex-direction: column; height: 100vh; }
+    .topbar {
+      padding: 0.9rem 1.5rem; border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center; background: var(--panel);
+    }
+    .topbar small { color: var(--muted); font-size: 0.8rem; }
+
+    #chat-box {
+      flex: 1; overflow-y: auto; padding: 1.5rem; display: flex; flex-direction: column; gap: 1.1rem;
+    }
+    .empty-state {
+      margin: auto; text-align: center; max-width: 500px; color: var(--muted);
+    }
+    .empty-state h3 { color: var(--text); margin-bottom: 0.5rem; font-size: 1.25rem; }
+    .chips { display: flex; flex-wrap: wrap; gap: 0.55rem; justify-content: center; margin-top: 1.15rem; }
+    .chip {
+      background: var(--card); border: 1px solid var(--border); color: var(--text);
+      padding: 0.5rem 0.9rem; border-radius: 999px; font-size: 0.82rem; cursor: pointer; transition: 0.15s;
+    }
+    .chip:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+
+    .msg { max-width: 78%; padding: 0.95rem 1.2rem; border-radius: 14px; line-height: 1.6; font-size: 0.94rem; }
+    .user { background: var(--accent); color: var(--user-text); align-self: flex-end; border-bottom-right-radius: 4px; }
+    .bot { background: var(--card); border: 1px solid var(--border); align-self: flex-start; border-bottom-left-radius: 4px; width: 78%; }
+
+    /* Markdown formatting inside bot bubble */
+    .md-content p { margin-bottom: 0.6rem; }
+    .md-content p:last-child { margin-bottom: 0; }
+    .md-content ul, .md-content ol { margin: 0.5rem 0 0.6rem 1.3rem; }
+    .md-content li { margin-bottom: 0.35rem; }
+    .md-content strong { color: var(--accent-text); }
+    .md-content code { background: var(--code-bg); padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.85rem; }
+    .md-content pre { background: var(--code-bg); padding: 0.8rem; border-radius: 8px; overflow-x: auto; margin: 0.5rem 0; }
+
+    /* Sources & Footer inside bot bubble */
+    .bot-footer {
+      margin-top: 0.85rem; padding-top: 0.65rem; border-top: 1px solid var(--border);
+      display: flex; flex-direction: column; gap: 0.55rem;
+    }
+    .source-pills { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; }
+    .source-pill {
+      font-size: 0.75rem; background: var(--accent-soft); color: var(--accent-text);
+      border: 1px solid var(--accent-border); padding: 0.25rem 0.65rem;
+      border-radius: 6px; cursor: pointer; transition: 0.15s;
+    }
+    .source-pill:hover { filter: brightness(1.15); }
+    .chunk-preview {
+      display: none; background: var(--code-bg); border: 1px solid var(--border);
+      padding: 0.75rem; border-radius: 8px; font-size: 0.8rem; color: var(--muted); white-space: pre-wrap;
+    }
+    .copy-btn {
+      align-self: flex-end; background: transparent; border: none; color: var(--muted);
+      font-size: 0.75rem; cursor: pointer;
+    }
+    .copy-btn:hover { color: var(--accent-text); }
+
+    /* Input Bar */
+    .input-wrap {
+      padding: 1rem 1.5rem; background: var(--panel); border-top: 1px solid var(--border);
+      display: flex; gap: 0.75rem;
+    }
+    .input-wrap input {
+      flex: 1; padding: 0.85rem 1rem; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--bg); color: var(--text); font-size: 0.95rem; outline: none;
+    }
+    .input-wrap input:focus { border-color: var(--accent); }
+    .send-btn {
+      padding: 0 1.45rem; border-radius: 10px; border: none; background: var(--accent);
+      color: var(--user-text); font-weight: 600; cursor: pointer; transition: 0.15s;
+    }
+    .send-btn:hover { background: var(--accent-hover); }
+
+    .typing { display: inline-flex; gap: 4px; padding: 4px 0; }
+    .typing span {
+      width: 6px; height: 6px; background: var(--accent); border-radius: 50%;
+      animation: bounce 1.2s infinite ease-in-out;
+    }
+    .typing span:nth-child(2) { animation-delay: 0.2s; }
+    .typing span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes bounce { 0%, 80%, 100% { transform: scale(0.6); } 40% { transform: scale(1); } }
+  </style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="dot"></span>
+      <span>Hybrid RAG</span>
+      <span class="badge">Cross-Encoder</span>
+    </div>
+
+    <div>
+      <div class="dropzone" id="dropzone" onclick="document.getElementById('pdf-file').click()">
+        <strong>Drop PDF here or click to browse</strong>
+        <p id="selected-name">Supports multi-page PDF documents</p>
+        <input type="file" id="pdf-file" accept=".pdf" hidden onchange="updateFileName()" />
+      </div>
+      <button class="btn-primary" id="upload-btn" onclick="uploadPDF()">Index Document</button>
+    </div>
+
+    <div class="doc-list" id="doc-list">
+      <h4>Indexed Knowledge Base</h4>
+    </div>
+
+    <button class="btn-ghost" onclick="clearChat()">Clear Conversation</button>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <strong>Document Q&A Workspace</strong><br />
+        <small>Two-Stage Retrieval (bge-small + ms-marco Cross-Encoder) • Grounded Citations</small>
+      </div>
+      <button class="btn-ghost" id="theme-btn" onclick="cycleTheme()">Theme: Emerald</button>
+    </header>
+
+    <div id="chat-box">
+      <div class="empty-state" id="empty-state">
+        <h3>Ask anything about your indexed PDFs</h3>
+        <p>Every answer is grounded strictly in your uploaded documents with page-level citations and relevance scores.</p>
+        <div class="chips">
+          <button class="chip" onclick="usePrompt('Summarize the core objective of this document')">Summarize core objective</button>
+          <button class="chip" onclick="usePrompt('What technologies, tools, or methods are used?')">Technologies & methods</button>
+          <button class="chip" onclick="usePrompt('List the key results or conclusions')">Key results & conclusions</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="input-wrap">
+      <input type="text" id="user-input" placeholder="Ask a question about your uploaded PDF..." onkeydown="if(event.key==='Enter') sendMessage()" />
+      <button class="send-btn" onclick="sendMessage()">Send</button>
+    </div>
+  </main>
+
+  <script>
+    const themes = [
+      { id: "emerald", label: "Theme: Emerald" },
+      { id: "violet", label: "Theme: Violet" },
+      { id: "light", label: "Theme: Light" }
+    ];
+    let themeIdx = 0;
+
+    function cycleTheme() {
+      themeIdx = (themeIdx + 1) % themes.length;
+      const current = themes[themeIdx];
+      if (current.id === "emerald") {
+        document.documentElement.removeAttribute("data-theme");
+      } else {
+        document.documentElement.setAttribute("data-theme", current.id);
+      }
+      document.getElementById("theme-btn").textContent = current.label;
+    }
+
+    const history = [];
+    const chatBox = document.getElementById("chat-box");
+    const dropzone = document.getElementById("dropzone");
+
+    dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("dragover"); });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("dragover");
+      if (e.dataTransfer.files.length) {
+        document.getElementById("pdf-file").files = e.dataTransfer.files;
+        updateFileName();
+      }
+    });
+
+    function updateFileName() {
+      const file = document.getElementById("pdf-file").files[0];
+      if (file) document.getElementById("selected-name").textContent = file.name;
+    }
+
+    async function uploadPDF() {
+      const fileInput = document.getElementById("pdf-file");
+      const btn = document.getElementById("upload-btn");
+      if (!fileInput.files.length) return;
+
+      btn.disabled = true;
+      btn.textContent = "Indexing chunks...";
+      const formData = new FormData();
+      formData.append("file", fileInput.files[0]);
+
+      try {
+        const res = await fetch("/upload", { method: "POST", body: formData });
+        const data = await res.json();
+        const item = document.createElement("div");
+        item.className = "doc-item";
+        item.innerHTML = `<span title="${data.filename}">${data.filename}</span><span class="chunk-tag">${data.chunks_indexed} chunks</span>`;
+        document.getElementById("doc-list").appendChild(item);
+        document.getElementById("selected-name").textContent = "Ready to index another PDF";
+        fileInput.value = "";
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Index Document";
+      }
+    }
+
+    function usePrompt(text) {
+      document.getElementById("user-input").value = text;
+      sendMessage();
+    }
+
+    function clearChat() {
+      history.length = 0;
+      chatBox.innerHTML = "";
+    }
+
+    async function sendMessage() {
+      const input = document.getElementById("user-input");
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = "";
+
+      const empty = document.getElementById("empty-state");
+      if (empty) empty.remove();
+
+      appendUserMsg(text);
+
+      const botDiv = document.createElement("div");
+      botDiv.className = "msg bot";
+      botDiv.innerHTML = `
+        <div class="md-content"><div class="typing"><span></span><span></span><span></span></div></div>
+        <div class="bot-footer" style="display:none;">
+          <div class="source-pills"></div>
+          <div class="chunk-preview"></div>
+          <button class="copy-btn">Copy response</button>
+        </div>
+      `;
+      chatBox.appendChild(botDiv);
+      chatBox.scrollTop = chatBox.scrollHeight;
+
+      const mdDiv = botDiv.querySelector(".md-content");
+      const footerDiv = botDiv.querySelector(".bot-footer");
+      const pillsDiv = botDiv.querySelector(".source-pills");
+      const previewDiv = botDiv.querySelector(".chunk-preview");
+      const copyBtn = botDiv.querySelector(".copy-btn");
+
+      const res = await fetch("/chat/stream", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: text, history }),
+      });
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let fullReply = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const lines = decoder.decode(value).split("\n\n");
+        for (const line of lines) {
+          if (!line.startsWith("data: ")) continue;
+          const payload = JSON.parse(line.slice(6));
+
+          if (payload.type === "sources" && payload.sources.length) {
+            footerDiv.style.display = "flex";
+            payload.sources.forEach((s, idx) => {
+              const pill = document.createElement("button");
+              pill.className = "source-pill";
+              pill.textContent = `${s.meta.source} · p.${s.meta.page} (score: ${s.score})`;
+              pill.onclick = () => {
+                const isSame = previewDiv.dataset.active === String(idx) && previewDiv.style.display === "block";
+                previewDiv.style.display = isSame ? "none" : "block";
+                previewDiv.dataset.active = String(idx);
+                previewDiv.textContent = `Retrieved Chunk (Relevance Score: ${s.score}):\n\n${s.text}`;
+              };
+              pillsDiv.appendChild(pill);
+            });
+          } else if (payload.type === "token") {
+            fullReply += payload.text;
+            mdDiv.innerHTML = marked.parse(fullReply);
+            chatBox.scrollTop = chatBox.scrollHeight;
+          }
+        }
+      }
+
+      copyBtn.onclick = () => {
+        navigator.clipboard.writeText(fullReply);
+        copyBtn.textContent = "Copied!";
+        setTimeout(() => (copyBtn.textContent = "Copy response"), 1500);
+      };
+
+      history.push({ role: "user", content: text }, { role: "assistant", content: fullReply });
+    }
+
+    function appendUserMsg(text) {
+      const div = document.createElement("div");
+      div.className = "msg user";
+      div.textContent = text;
+      chatBox.appendChild(div);
+      chatBox.scrollTop = chatBox.scrollHeight;
+    }
+  </script>
+</body>
+</html>
